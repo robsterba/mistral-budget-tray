@@ -1,0 +1,24 @@
+{
+  "result": {
+    "data": {
+      "json": {
+        "usage_percentage": 24.805572066666667,
+        "initial_budget": 30,
+        "currency": "USD",
+        "reset_at": "2026-12-01T00:00:00Z",
+        "api_budget": {
+          "usage_percentage": 24.805572066666667,
+          "initial_budget": 30,
+          "currency": "USD",
+          "reset_at": "2026-12-01T00:00:00Z"
+        },
+        "vibe_budget": {
+          "usage_percentage": 1.5963447033333333,
+          "initial_budget": 300,
+          "currency": "USD",
+          "reset_at": "2026-12-01T00:00:00Z"
+        }
+      }
+    }
+  }
+}

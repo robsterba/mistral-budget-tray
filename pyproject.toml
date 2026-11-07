@@ -1,0 +1,17 @@
+[project]
+name = "mistral-budget-tray"
+version = "0.1.0"
+description = "GNOME tray indicator for Mistral Pro plan API and Vibe Code budgets"
+readme = "PLAN.md"
+requires-python = ">=3.12"
+dependencies = []  # PyGObject comes from the system python3-gi package
+
+[project.scripts]
+mistral-budget-tray = "mistral_budget_tray.__main__:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["mistral_budget_tray"]

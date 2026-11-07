@@ -1,0 +1,25 @@
+# mistral-budget-tray configuration.
+# Copy to: ~/.config/mistral-budget-tray/config.toml
+# Every section is optional; defaults are shown.
+
+[general]
+# Seconds between refreshes (min 10, max 86400).
+refresh_interval_secs = 300
+# Where the "Open console usage page" menu entry goes.
+console_url = "https://admin.mistral.ai/"
+# Advanced: override these only if the console API changes.
+# endpoint = "https://admin.mistral.ai/api/local-trpc/billing.budget"
+# trpc_input = '{"json":null,"meta":{"values":["undefined"],"v":1}}'
+
+[thresholds]
+# Icon color thresholds, as a percentage of the monthly budget.
+warn_pct = 70.0
+critical_pct = 90.0
+
+[auth]
+# Credential resolution order: this env var, then the dotenv key file.
+key_env_var = "MISTRAL_API_KEY"
+# key_dotfile = "~/.vibe/.env"
+# Fallback if the endpoint rejects API keys: a file containing the raw
+# Cookie header value copied from your browser session (expires periodically).
+# cookie_file = "~/.config/mistral-budget-tray/session-cookie.txt"

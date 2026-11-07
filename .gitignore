@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+# Raw DevTools capture (fixture copy lives in data/fixtures/)
+mistral-info
