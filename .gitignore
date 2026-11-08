@@ -4,5 +4,6 @@ __pycache__/
 build/
 dist/
 .pytest_cache/
-# Raw DevTools capture (fixture copy lives in data/fixtures/)
+# Raw captures and diagnostic output (fixtures live in data/fixtures/)
 mistral-info
+*.out

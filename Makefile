@@ -1,4 +1,4 @@
-.PHONY: run gui-mock validate test probe install-autostart
+.PHONY: run gui-mock validate test probe diagnose install-autostart
 
 run:
 	python3 -m mistral_budget_tray
@@ -16,6 +16,10 @@ test:
 # One-shot check of which auth strategy works for the budget endpoint.
 probe:
 	python3 scripts/probe_auth.py
+
+# Credential-free, staged connectivity check with timings (no key involved).
+diagnose:
+	python3 scripts/network_diag.py
 
 install-autostart:
 	mkdir -p ~/.config/autostart

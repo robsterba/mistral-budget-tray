@@ -67,18 +67,32 @@ class Indicator:
         thread.start()
 
     def _worker(self) -> None:
-        usage: Usage | None = None
-        error: BaseException | None = None
-        try:
-            usage = self._provider.fetch()
-        except BaseException as exc:  # noqa: BLE001 — any failure goes to the UI
-            error = exc
+        box: dict[str, object] = {}
+
+        def run() -> None:
+            try:
+                box["usage"] = self._provider.fetch()
+            except BaseException as exc:  # noqa: BLE001 — any failure goes to the UI
+                box["error"] = exc
+
+        # A hung fetch (stuck DNS can block past any socket timeout) must not
+        # wedge the indicator's refresh loop, so it runs under a watchdog.
+        timeout = self._config.fetch_timeout_secs
+        fetcher = threading.Thread(target=run, daemon=True)
+        fetcher.start()
+        fetcher.join(timeout=timeout)
+        hung = fetcher.is_alive()
         with self._worker_lock:
             self._worker_running = False
-        if usage is not None:
-            GLib.idle_add(self._display_usage, usage)
+        if "usage" in box:
+            GLib.idle_add(self._display_usage, box["usage"])
+        elif hung:
+            GLib.idle_add(
+                self._display_error,
+                f"fetch timed out after {timeout:g}s (network hung?)",
+            )
         else:
-            GLib.idle_add(self._display_error, str(error))
+            GLib.idle_add(self._display_error, str(box.get("error", "unknown error")))
 
     def _on_refresh_timer(self) -> bool:
         self._refresh_source = 0

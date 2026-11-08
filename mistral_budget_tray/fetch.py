@@ -64,6 +64,17 @@ def _read_cookie_file(path: Path | None) -> str | None:
     return value or None
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Treat 3xx as terminal: an API endpoint redirecting means the
+    credentials did not take, and following it would parse a login page."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D102,ARG002
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirectHandler())
+
+
 class ConsoleUsageProvider:
     """Fetches the console ``billing.budget`` tRPC endpoint.
 
@@ -104,7 +115,7 @@ class ConsoleUsageProvider:
         request.add_header("Accept", "application/json")
         request.add_header("User-Agent", _USER_AGENT)
         try:
-            with urllib.request.urlopen(request, timeout=15) as response:
+            with _OPENER.open(request, timeout=15) as response:
                 body = response.read(_MAX_BODY_BYTES)
         except urllib.error.HTTPError as exc:
             if exc.code in (401, 403):

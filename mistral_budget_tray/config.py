@@ -16,6 +16,8 @@ DEFAULT_CONSOLE_URL = "https://admin.mistral.ai/"
 
 _MAX_INTERVAL_SECS = 86_400
 _MIN_INTERVAL_SECS = 10
+_MIN_FETCH_TIMEOUT_SECS = 15
+_MAX_FETCH_TIMEOUT_SECS = 300
 
 
 class ConfigError(ValueError):
@@ -31,6 +33,7 @@ def default_config_path() -> Path:
 @dataclass(frozen=True)
 class Config:
     refresh_interval_secs: float = 300.0
+    fetch_timeout_secs: float = 30.0
     warn_pct: float = 70.0
     critical_pct: float = 90.0
     key_env_var: str = "MISTRAL_API_KEY"
@@ -80,6 +83,12 @@ def from_overrides(raw: dict) -> Config:
             f"general.refresh_interval_secs must be between "
             f"{_MIN_INTERVAL_SECS} and {_MAX_INTERVAL_SECS}"
         )
+    fetch_timeout = _float(general, "fetch_timeout_secs", 30.0)
+    if not _MIN_FETCH_TIMEOUT_SECS <= fetch_timeout <= _MAX_FETCH_TIMEOUT_SECS:
+        raise ConfigError(
+            f"general.fetch_timeout_secs must be between "
+            f"{_MIN_FETCH_TIMEOUT_SECS} and {_MAX_FETCH_TIMEOUT_SECS}"
+        )
     warn_pct = _float(thresholds, "warn_pct", 70.0)
     critical_pct = _float(thresholds, "critical_pct", 90.0)
     if not 0.0 <= warn_pct < critical_pct <= 100.0:
@@ -87,6 +96,7 @@ def from_overrides(raw: dict) -> Config:
 
     return Config(
         refresh_interval_secs=interval,
+        fetch_timeout_secs=fetch_timeout,
         warn_pct=warn_pct,
         critical_pct=critical_pct,
         key_env_var=_str(auth, "key_env_var", "MISTRAL_API_KEY"),

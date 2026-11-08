@@ -24,11 +24,16 @@ FIXTURE = Path(__file__).resolve().parent.parent / "data" / "fixtures" / "budget
 
 
 class _Handler(BaseHTTPRequestHandler):
-    mode = "ok"  # "ok" | "unauthorized"
+    mode = "ok"  # "ok" | "unauthorized" | "redirect"
 
     def do_GET(self) -> None:  # noqa: N802 — http.server API
         if _Handler.mode == "unauthorized":
             self.send_response(401)
+            self.end_headers()
+            return
+        if _Handler.mode == "redirect":
+            self.send_response(302)
+            self.send_header("Location", "/login")
             self.end_headers()
             return
         self.send_response(200)
@@ -63,10 +68,23 @@ class ConsoleUsageProviderTest(unittest.TestCase):
                 ConsoleUsageProvider(self.config).fetch()
 
     def test_no_credentials_configured(self) -> None:
-        clean = {k: "" for k in (self.config.key_env_var,)}
-        with mock.patch.dict(os.environ, clean, clear=False):
+        # Point the dotfile at a nonexistent path so the test is hermetic
+        # (a real ~/.vibe/.env in the environment must not leak in).
+        config = Config(
+            endpoint=self.config.endpoint,
+            key_dotfile=Path("/nonexistent/for-test/.env"),
+        )
+        with mock.patch.dict(os.environ, {config.key_env_var: ""}, clear=False):
             with self.assertRaises(UnauthorizedError):
+                ConsoleUsageProvider(config).fetch()
+
+    def test_redirect_is_not_followed(self) -> None:
+        _Handler.mode = "redirect"
+        env = {self.config.key_env_var: "dummy-key-value"}
+        with mock.patch.dict(os.environ, env, clear=False):
+            with self.assertRaises(FetchError) as ctx:
                 ConsoleUsageProvider(self.config).fetch()
+        self.assertIn("302", str(ctx.exception))
 
 
 class ResolveApiKeyTest(unittest.TestCase):

@@ -71,6 +71,14 @@ class ConfigTest(unittest.TestCase):
         with self.assertRaises(ConfigError):
             from_overrides(too_small)
 
+    def test_fetch_timeout_must_be_sane(self) -> None:
+        too_small = {"general": {"fetch_timeout_secs": 1}}
+        with self.assertRaises(ConfigError):
+            from_overrides(too_small)
+        too_big = {"general": {"fetch_timeout_secs": 10_000}}
+        with self.assertRaises(ConfigError):
+            from_overrides(too_big)
+
 
 if __name__ == "__main__":
     unittest.main()

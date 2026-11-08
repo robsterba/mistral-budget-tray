@@ -8,7 +8,12 @@ visible in the top panel, color-coded, with details one click away.
 
 - Endpoint and response shape: captured and confirmed (below).
 - Auth shape for the endpoint: to be confirmed once via `make probe`.
-- Milestone 1 skeleton: built in this repo.
+  First probe run (file `make-probe.out`) hung on the network call — the
+  fetch never returned, so connectivity (most likely DNS) is the suspect;
+  `make diagnose` runs a credential-free, timed, staged check.
+- Milestone 1 skeleton: built in this repo; fetches run under a hard
+  watchdog (`general.fetch_timeout_secs`, default 30s) so a hung call can
+  never wedge the indicator or the probe.
 - Remaining prerequisite: `sudo apt install gir1.2-ayatanaappindicator3-0.1`
   (the tray typelib; the Ayatana runtime library is already installed).
 
@@ -75,12 +80,13 @@ mistral-budget-tray/
 │   ├── indicator.py     # AppIndicator setup, icon state, tooltip, menu
 │   └── icons.py         # generated per-state SVG icons (gauge + color)
 ├── scripts/
-│   └── probe_auth.py    # local auth-strategy probe (run by the user)
+│   ├── probe_auth.py    # local auth-strategy probe (run by the user)
+│   └── network_diag.py  # credential-free staged connectivity check
 ├── tests/               # pytest: parse fixtures, threshold states, config
 ├── data/fixtures/       # recorded response fixture (no secrets)
 ├── config.example.toml
 ├── pyproject.toml
-└── Makefile             # run, test, probe, install, install-autostart
+└── Makefile             # run, test, probe, diagnose, install, install-autostart
 ```
 
 - Single process, GTK3 main loop; refresh in a worker thread, results applied
