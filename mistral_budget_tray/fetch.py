@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -55,14 +57,30 @@ def resolve_api_key(config: Config) -> tuple[str | None, str]:
     return None, "none"
 
 
+_CURL_COOKIE = re.compile(
+    r"""-H\s+(['"])cookie:(?P<value>.*?)\1""", re.IGNORECASE | re.DOTALL
+)
+
+
 def _read_cookie_file(path: Path | None) -> str | None:
-    """Read a pasted raw Cookie header, tolerating common copy quirks."""
+    """Read a pasted cookie credential, tolerating common copy formats.
+
+    Accepted: a whole DevTools "Copy as cURL" command (the cookie header is
+    extracted), or the raw cookie header value — with or without a leading
+    ``cookie:`` prefix, wrapped in quotes, first non-empty line only.
+    """
     if path is None:
         return None
     try:
         raw = path.read_text(encoding="utf-8")
     except OSError:
         return None
+
+    curl_match = _CURL_COOKIE.search(raw)
+    if curl_match:
+        value = curl_match.group("value").strip().strip('"').strip("'").strip()
+        return value or None
+
     value = ""
     for line in raw.splitlines():  # an HTTP header cannot span lines
         stripped = line.strip()
@@ -75,6 +93,21 @@ def _read_cookie_file(path: Path | None) -> str | None:
         value = value[len("cookie:"):].strip()
     value = value.strip('"').strip("'").strip()
     return value or None
+
+
+def _non_ascii_problem(value: str) -> str | None:
+    """HTTP headers are latin-1, so browsers can never send non-ASCII cookie
+    or key values: any non-ASCII character is a copy artifact (typically the
+    DevTools "..." display truncation) and the value is unusable."""
+    for index, char in enumerate(value):
+        if ord(char) > 0x7F:
+            return (
+                f"value contains non-ASCII character {char!r} at position "
+                f"{index}; this is a copy artifact (the DevTools display "
+                "truncation), not a real header value. Re-copy the full "
+                "value, e.g. via Copy as cURL."
+            )
+    return None
 
 
 def _location_of(error: urllib.error.HTTPError) -> str:
@@ -121,20 +154,45 @@ class ConsoleUsageProvider:
     def __init__(self, config: Config) -> None:
         self._config = config
 
-    def _strategies(self) -> list[tuple[str, dict[str, str]]]:
-        strategies: list[tuple[str, dict[str, str]]] = []
+    def _strategies(self) -> list[tuple[str, dict[str, str] | None, str | None]]:
+        """Each entry: (name, headers, problem). headers is None when the
+        credential is unusable and problem explains why."""
+        entries: list[tuple[str, dict[str, str] | None, str | None]] = []
         key, _origin = resolve_api_key(self._config)
         if key:
-            strategies.append(("bearer key", {"Authorization": f"Bearer {key}"}))
+            problem = _non_ascii_problem(key)
+            entries.append(
+                (
+                    "bearer key",
+                    None if problem else {"Authorization": f"Bearer {key}"},
+                    problem,
+                )
+            )
         cookie = _read_cookie_file(self._config.cookie_file)
         if cookie:
-            strategies.append(("session cookie", {"Cookie": cookie}))
-        return strategies
+            problem = _non_ascii_problem(cookie)
+            entries.append(
+                (
+                    "session cookie",
+                    None if problem else {"Cookie": cookie},
+                    problem,
+                )
+            )
+        return entries
 
     def attempts(self) -> list[FetchAttempt]:
         """Try each auth strategy in order; stop at the first success."""
         results: list[FetchAttempt] = []
-        for name, headers in self._strategies():
+        for name, headers, problem in self._strategies():
+            if problem is not None or headers is None:
+                results.append(
+                    FetchAttempt(
+                        strategy=name,
+                        usage=None,
+                        error=FetchError(problem or "credential unreadable"),
+                    )
+                )
+                continue
             try:
                 usage = self._fetch_with(headers)
             except FetchError as exc:
@@ -181,6 +239,10 @@ class ConsoleUsageProvider:
             raise FetchError(f"network error: {exc.reason}") from exc
         except TimeoutError as exc:
             raise FetchError("request timed out") from exc
+        except http.client.HTTPException as exc:
+            # Truncated/malformed responses (e.g. IncompleteRead) are not
+            # OSError and would otherwise escape as an unexpected crash.
+            raise FetchError(f"connection failed mid-response: {exc}") from exc
         try:
             payload = json.loads(body)
         except (json.JSONDecodeError, UnicodeDecodeError) as exc:

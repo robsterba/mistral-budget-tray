@@ -123,29 +123,60 @@ class CookieFileParsingTest(unittest.TestCase):
             key_dotfile=Path("/nonexistent/for-test/.env"),
         )
 
+    def _strategies_of(self, config: Config) -> list:
+        with mock.patch.dict(os.environ, {config.key_env_var: ""}, clear=False):
+            return ConsoleUsageProvider(config)._strategies()
+
     def test_strips_prefix_and_takes_first_line(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             config = self._hermetic_config(tmp, "Cookie: a=1; b=2\n\n# stray line\n")
-            with mock.patch.dict(os.environ, {config.key_env_var: ""}, clear=False):
-                provider = ConsoleUsageProvider(config)
-                strategies = provider._strategies()
-        self.assertEqual(strategies, [("session cookie", {"Cookie": "a=1; b=2"})])
+            strategies = self._strategies_of(config)
+        self.assertEqual(
+            strategies, [("session cookie", {"Cookie": "a=1; b=2"}, None)]
+        )
 
     def test_surrounding_quotes_stripped(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             config = self._hermetic_config(tmp, '"a=1; b=2"\n')
-            with mock.patch.dict(os.environ, {config.key_env_var: ""}, clear=False):
-                provider = ConsoleUsageProvider(config)
-                strategies = provider._strategies()
-        self.assertEqual(strategies, [("session cookie", {"Cookie": "a=1; b=2"})])
+            strategies = self._strategies_of(config)
+        self.assertEqual(
+            strategies, [("session cookie", {"Cookie": "a=1; b=2"}, None)]
+        )
+
+    def test_copy_as_curl_blob(self) -> None:
+        blob = (
+            "curl 'https://admin.mistral.ai/api/local-trpc/billing.budget' \\\n"
+            "  -H 'accept: application/json' \\\n"
+            "  -H 'cookie: mstrl_session=abc123; other=dEf' \\\n"
+            "  -H 'user-agent: Mozilla/5.0'\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            config = self._hermetic_config(tmp, blob)
+            strategies = self._strategies_of(config)
+        self.assertEqual(
+            strategies,
+            [("session cookie", {"Cookie": "mstrl_session=abc123; other=dEf"}, None)],
+        )
 
     def test_empty_file_is_none(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             config = self._hermetic_config(tmp, "\n   \n")
-            with mock.patch.dict(os.environ, {config.key_env_var: ""}, clear=False):
-                provider = ConsoleUsageProvider(config)
-                strategies = provider._strategies()
+            strategies = self._strategies_of(config)
         self.assertEqual(strategies, [])
+
+    def test_truncated_cookie_reports_copy_artifact(self) -> None:
+        # The DevTools "…" display truncation makes the value unusable; the
+        # probe must report it instead of crashing on latin-1 encoding.
+        truncated = "session=" + "x" * 50 + "\u2026" + "tail\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            config = self._hermetic_config(tmp, truncated)
+            provider = ConsoleUsageProvider(config)
+            results = provider.attempts()
+        self.assertEqual(len(results), 1)
+        self.assertIsNone(results[0].usage)
+        error = str(results[0].error)
+        self.assertIn("non-ASCII", error)
+        self.assertIn("position 58", error)
 
 
 class ResolveApiKeyTest(unittest.TestCase):

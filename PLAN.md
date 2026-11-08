@@ -14,8 +14,10 @@ visible in the top panel, color-coded, with details one click away.
   earlier fall-through bug meant the cookie strategy was never actually
   reached (a 302 on the bearer attempt aborted the whole fetch) — fixed:
   401/403 and 3xx now fall through to the next strategy, and `make probe`
-  prints one line per strategy so this is visible. Awaiting the next probe
-  run with a cookie configured.
+  prints one line per strategy so this is visible. The user's first cookie
+  paste contained the DevTools "…" display truncation (caught as a latin-1
+  encode crash and now reported, with the reader also accepting a whole
+  "Copy as cURL" export). Awaiting the next probe run with a full cookie.
 - Milestone 1 skeleton: built in this repo; fetches run under a hard
   watchdog (`general.fetch_timeout_secs`, default 30s) so a hung call can
   never wedge the indicator or the probe.
