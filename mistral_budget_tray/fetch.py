@@ -148,11 +148,15 @@ class ConsoleUsageProvider:
     Auth strategies are tried in order: Bearer API key first, then a pasted
     session cookie file if one is configured. The first accepted strategy
     wins. Missing or rejected credentials (401/403, or a 3xx redirect) fall
-    through to the next strategy; other HTTP statuses are terminal.
+    through to the next strategy; other HTTP statuses are terminal. The
+    strategy that last succeeded is remembered and tried first on later
+    refreshes, so a working cookie session stops paying the bearer round
+    trip every cycle.
     """
 
     def __init__(self, config: Config) -> None:
         self._config = config
+        self._preferred: str | None = None
 
     def _strategies(self) -> list[tuple[str, dict[str, str] | None, str | None]]:
         """Each entry: (name, headers, problem). headers is None when the
@@ -178,6 +182,8 @@ class ConsoleUsageProvider:
                     problem,
                 )
             )
+        if self._preferred:
+            entries.sort(key=lambda entry: entry[0] != self._preferred)
         return entries
 
     def attempts(self) -> list[FetchAttempt]:
@@ -199,6 +205,7 @@ class ConsoleUsageProvider:
                 results.append(FetchAttempt(strategy=name, usage=None, error=exc))
                 continue
             results.append(FetchAttempt(strategy=name, usage=usage, error=None))
+            self._preferred = name
             break
         return results
 

@@ -6,18 +6,32 @@ visible in the top panel, color-coded, with details one click away.
 
 ## Current status
 
-- Endpoint and response shape: captured and confirmed (below).
-- Connectivity: verified healthy (`make diagnose`: DNS/TCP/TLS/HTTP all
-  fast; an unauthenticated GET answers 302 → login redirect, host alive).
-- Auth shape: the Bearer plan key gets a 302 (not accepted by this
-  endpoint). The session-cookie strategy is therefore the main path; an
-  earlier fall-through bug meant the cookie strategy was never actually
-  reached (a 302 on the bearer attempt aborted the whole fetch) — fixed:
-  401/403 and 3xx now fall through to the next strategy, and `make probe`
-  prints one line per strategy so this is visible. The user's first cookie
-  paste contained the DevTools "…" display truncation (caught as a latin-1
-  encode crash and now reported, with the reader also accepting a whole
-  "Copy as cURL" export). Awaiting the next probe run with a full cookie.
+- Data source: working end to end. Endpoint + response shape captured; the
+  endpoint authenticates the browser **session cookie** (the Bearer plan
+  key gets a 302). `make probe` reports live quota data with a cookie
+  configured. The provider remembers the last working strategy and leads
+  with it on later refreshes.
+- Milestone 1 (skeleton + tray stack) and milestone 2 (real data) are done.
+- Remaining to go live on the GNOME desktop:
+  `sudo apt install gir1.2-ayatanaappindicator3-0.1`, then `make run`;
+  optionally `make install-autostart`.
+- Optional polish (milestone 3+): notification at the 90% threshold,
+  details popover with bars, packaging niceties.
+
+## Operating notes
+
+- The tray refreshes every `refresh_interval_secs` (default 300s); the menu
+  has a "Refresh now" entry, and the menu lines and tooltip show API and
+  Vibe spend against their budgets plus the reset date.
+- When the browser session expires, all strategies get 302/401 and the icon
+  turns grey with the error in the tooltip. Renew: DevTools -> Network ->
+  any request to admin.mistral.ai -> right-click -> Copy -> Copy as cURL
+  (bash) -> replace the whole content of
+  `~/.config/mistral-budget-tray/cookies.txt` -> "Refresh now".
+  The loader also accepts a bare raw cookie header value.
+- Keep `chmod 600` on the cookie file: it is a login credential. Copy it
+  from `admin.mistral.ai` (the endpoint's host), cookie headers don't
+  travel across domains.
 - Milestone 1 skeleton: built in this repo; fetches run under a hard
   watchdog (`general.fetch_timeout_secs`, default 30s) so a hung call can
   never wedge the indicator or the probe.
@@ -128,11 +142,11 @@ mistral-budget-tray/
 
 ## Milestones
 
-1. **Skeleton end-to-end** (done in this repo): config + `MockUsageProvider` +
+1. **Skeleton end-to-end** (done): config + `MockUsageProvider` +
    tray icon cycling through states — proves the GTK/AppIndicator stack.
-2. **Real data**: `ConsoleUsageProvider` against the captured endpoint;
-   parsing tests against the recorded fixture; `scripts/probe_auth.py`
-   settles the auth strategy (Bearer key vs session cookie).
+2. **Real data** (done): `ConsoleUsageProvider` against the captured
+   endpoint; parsing tested against the recorded fixture; auth resolved
+   (session cookie; `scripts/probe_auth.py` reports per-strategy outcomes).
 3. **Polish**: thresholds, reset-date handling, autostart entry, tooltip
    formatting, icon generation.
 4. **Optional**: small details popover (bar for API + Vibe), desktop
@@ -140,6 +154,8 @@ mistral-budget-tray/
 
 ## Open issues
 
-- Auth shape for `billing.budget`: Bearer plan key vs browser session —
-  settled by running `make probe`.
-- If session-cookie-only: how long cookies live before refresh is needed.
+- Tray icon run still unverified end to end on the GNOME desktop (needs
+  the Ayatana typelib install there).
+- Session cookie lifetime is unknown; renewal is the manual cURL re-copy
+  described under Operating notes until Mistral ships an official
+  usage API or accepts Bearer keys on this endpoint.

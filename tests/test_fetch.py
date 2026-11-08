@@ -113,6 +113,21 @@ class ConsoleUsageProviderTest(unittest.TestCase):
         self.assertIsNone(results[1].error)
         self.assertAlmostEqual(usage.api.initial_budget, 30.0)
 
+    def test_successful_strategy_sticks_for_next_cycle(self) -> None:
+        _Handler.mode = "redirect_once"
+        with tempfile.TemporaryDirectory() as tmp:
+            cookie_file = Path(tmp) / "cookie.txt"
+            cookie_file.write_text("session=abc\n", encoding="utf-8")
+            config = Config(endpoint=self.config.endpoint, cookie_file=cookie_file)
+            env = {config.key_env_var: "dummy-key-value"}
+            with mock.patch.dict(os.environ, env, clear=False):
+                provider = ConsoleUsageProvider(config)
+                provider.fetch()  # bearer 302 -> cookie 200
+                _Handler.mode = "ok"
+                second = provider.attempts()
+        self.assertEqual([r.strategy for r in second], ["session cookie"])
+        self.assertIsNone(second[0].error)
+
 
 class CookieFileParsingTest(unittest.TestCase):
     def _hermetic_config(self, tmp: str, content: str) -> Config:
