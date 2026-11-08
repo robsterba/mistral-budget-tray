@@ -23,6 +23,10 @@ critical_pct = 90.0
 # Credential resolution order: this env var, then the dotenv key file.
 key_env_var = "MISTRAL_API_KEY"
 # key_dotfile = "~/.vibe/.env"
-# Fallback if the endpoint rejects API keys: a file containing the raw
-# Cookie header value copied from your browser session (expires periodically).
+# Fallback if the endpoint rejects API keys: your authenticated browser
+# session's cookie header. Copy it from DevTools -> Network -> any request to
+# admin.mistral.ai -> Request Headers ("cookie"). Paste only the raw header
+# value (a leading "cookie:" prefix is tolerated) on a single line. Session
+# cookies expire periodically — re-copy fresh when rejected.
+# Also protect the file:  chmod 600 <file>
 # cookie_file = "~/.config/mistral-budget-tray/session-cookie.txt"

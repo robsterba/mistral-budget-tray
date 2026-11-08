@@ -6,6 +6,7 @@ import json
 import os
 import urllib.error
 import urllib.request
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
@@ -55,13 +56,33 @@ def resolve_api_key(config: Config) -> tuple[str | None, str]:
 
 
 def _read_cookie_file(path: Path | None) -> str | None:
+    """Read a pasted raw Cookie header, tolerating common copy quirks."""
     if path is None:
         return None
     try:
-        value = path.read_text(encoding="utf-8").strip()
+        raw = path.read_text(encoding="utf-8")
     except OSError:
         return None
+    value = ""
+    for line in raw.splitlines():  # an HTTP header cannot span lines
+        stripped = line.strip()
+        if stripped:
+            value = stripped
+            break
+    if not value:
+        return None
+    if value.lower().startswith("cookie:"):
+        value = value[len("cookie:"):].strip()
+    value = value.strip('"').strip("'").strip()
     return value or None
+
+
+def _location_of(error: urllib.error.HTTPError) -> str:
+    location = error.headers.get("Location") if error.headers else None
+    if not location:
+        return "elsewhere"
+    return location if len(location) <= 100 else location[:100] + "..."
+
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -75,38 +96,67 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_NoRedirectHandler())
 
 
+@dataclass(frozen=True)
+class FetchAttempt:
+    """Outcome of one auth strategy against the budget endpoint."""
+
+    strategy: str
+    usage: Usage | None
+    error: FetchError | None
+
+    @property
+    def ok(self) -> bool:
+        return self.usage is not None
+
+
 class ConsoleUsageProvider:
     """Fetches the console ``billing.budget`` tRPC endpoint.
 
     Auth strategies are tried in order: Bearer API key first, then a pasted
-    session cookie file if one is configured. The first strategy that is
-    accepted wins; 401/403 fall through to the next one.
+    session cookie file if one is configured. The first accepted strategy
+    wins. Missing or rejected credentials (401/403, or a 3xx redirect) fall
+    through to the next strategy; other HTTP statuses are terminal.
     """
 
     def __init__(self, config: Config) -> None:
         self._config = config
 
-    def fetch(self) -> Usage:
-        attempts: list[tuple[str, dict[str, str]]] = []
+    def _strategies(self) -> list[tuple[str, dict[str, str]]]:
+        strategies: list[tuple[str, dict[str, str]]] = []
         key, _origin = resolve_api_key(self._config)
         if key:
-            attempts.append(("bearer key", {"Authorization": f"Bearer {key}"}))
+            strategies.append(("bearer key", {"Authorization": f"Bearer {key}"}))
         cookie = _read_cookie_file(self._config.cookie_file)
         if cookie:
-            attempts.append(("session cookie", {"Cookie": cookie}))
-        if not attempts:
-            raise UnauthorizedError(
-                f"no credentials found "
-                f"(env {self._config.key_env_var}, file {self._config.key_dotfile}, "
-                f"no cookie configured)"
-            )
-        last_error: UnauthorizedError | None = None
-        for _name, headers in attempts:
+            strategies.append(("session cookie", {"Cookie": cookie}))
+        return strategies
+
+    def attempts(self) -> list[FetchAttempt]:
+        """Try each auth strategy in order; stop at the first success."""
+        results: list[FetchAttempt] = []
+        for name, headers in self._strategies():
             try:
-                return self._fetch_with(headers)
-            except UnauthorizedError as exc:
-                last_error = exc
-        raise last_error  # noqa: TRY301 — guaranteed non-None: attempts is not empty
+                usage = self._fetch_with(headers)
+            except FetchError as exc:
+                results.append(FetchAttempt(strategy=name, usage=None, error=exc))
+                continue
+            results.append(FetchAttempt(strategy=name, usage=usage, error=None))
+            break
+        return results
+
+    def fetch(self) -> Usage:
+        results = self.attempts()
+        for result in results:
+            if result.usage is not None:
+                return result.usage
+        if results:
+            assert results[-1].error is not None  # only stored on failures
+            raise results[-1].error
+        raise UnauthorizedError(
+            f"no credentials found "
+            f"(env {self._config.key_env_var}, file {self._config.key_dotfile}, "
+            f"no cookie configured)"
+        )
 
     def _fetch_with(self, headers: dict[str, str]) -> Usage:
         request = urllib.request.Request(self._config.request_url, method="GET")
@@ -120,6 +170,12 @@ class ConsoleUsageProvider:
         except urllib.error.HTTPError as exc:
             if exc.code in (401, 403):
                 raise UnauthorizedError(f"HTTP {exc.code}: credentials rejected") from exc
+            if 300 <= exc.code < 400:
+                # A redirect from a JSON API is the unauthenticated experience;
+                # treat it as a credentials rejection so the next strategy runs.
+                raise UnauthorizedError(
+                    f"HTTP {exc.code}: redirected to {_location_of(exc)}"
+                ) from exc
             raise FetchError(f"HTTP {exc.code} from budget endpoint") from exc
         except urllib.error.URLError as exc:
             raise FetchError(f"network error: {exc.reason}") from exc

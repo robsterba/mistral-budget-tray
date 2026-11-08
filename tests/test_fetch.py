@@ -14,7 +14,6 @@ from unittest import mock
 from mistral_budget_tray.config import Config
 from mistral_budget_tray.fetch import (
     ConsoleUsageProvider,
-    FetchError,
     MockUsageProvider,
     UnauthorizedError,
     resolve_api_key,
@@ -24,7 +23,8 @@ FIXTURE = Path(__file__).resolve().parent.parent / "data" / "fixtures" / "budget
 
 
 class _Handler(BaseHTTPRequestHandler):
-    mode = "ok"  # "ok" | "unauthorized" | "redirect"
+    mode = "ok"  # "ok" | "unauthorized" | "redirect" | "redirect_once"
+    hits = 0
 
     def do_GET(self) -> None:  # noqa: N802 — http.server API
         if _Handler.mode == "unauthorized":
@@ -32,6 +32,12 @@ class _Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         if _Handler.mode == "redirect":
+            self.send_response(302)
+            self.send_header("Location", "/login")
+            self.end_headers()
+            return
+        if _Handler.mode == "redirect_once" and _Handler.hits == 0:
+            _Handler.hits += 1
             self.send_response(302)
             self.send_header("Location", "/login")
             self.end_headers()
@@ -48,6 +54,7 @@ class _Handler(BaseHTTPRequestHandler):
 class ConsoleUsageProviderTest(unittest.TestCase):
     def setUp(self) -> None:
         _Handler.mode = "ok"
+        _Handler.hits = 0
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.shutdown)
@@ -82,9 +89,63 @@ class ConsoleUsageProviderTest(unittest.TestCase):
         _Handler.mode = "redirect"
         env = {self.config.key_env_var: "dummy-key-value"}
         with mock.patch.dict(os.environ, env, clear=False):
-            with self.assertRaises(FetchError) as ctx:
+            with self.assertRaises(UnauthorizedError) as ctx:
                 ConsoleUsageProvider(self.config).fetch()
         self.assertIn("302", str(ctx.exception))
+
+    def test_redirect_falls_through_to_cookie(self) -> None:
+        # The bearer attempt 302s; the cookie strategy must still be tried.
+        _Handler.mode = "redirect_once"
+        with tempfile.TemporaryDirectory() as tmp:
+            cookie_file = Path(tmp) / "cookie.txt"
+            cookie_file.write_text('Cookie: session=abc123\n', encoding="utf-8")
+            config = Config(endpoint=self.config.endpoint, cookie_file=cookie_file)
+            env = {config.key_env_var: "dummy-key-value"}
+            with mock.patch.dict(os.environ, env, clear=False):
+                provider = ConsoleUsageProvider(config)
+                results = provider.attempts()
+                usage = provider.fetch()
+        self.assertEqual(
+            [r.strategy for r in results], ["bearer key", "session cookie"]
+        )
+        self.assertIsNotNone(results[0].error)
+        self.assertIn("302", str(results[0].error))
+        self.assertIsNone(results[1].error)
+        self.assertAlmostEqual(usage.api.initial_budget, 30.0)
+
+
+class CookieFileParsingTest(unittest.TestCase):
+    def _hermetic_config(self, tmp: str, content: str) -> Config:
+        cookie_file = Path(tmp) / "cookie.txt"
+        cookie_file.write_text(content, encoding="utf-8")
+        return Config(
+            cookie_file=cookie_file,
+            key_dotfile=Path("/nonexistent/for-test/.env"),
+        )
+
+    def test_strips_prefix_and_takes_first_line(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config = self._hermetic_config(tmp, "Cookie: a=1; b=2\n\n# stray line\n")
+            with mock.patch.dict(os.environ, {config.key_env_var: ""}, clear=False):
+                provider = ConsoleUsageProvider(config)
+                strategies = provider._strategies()
+        self.assertEqual(strategies, [("session cookie", {"Cookie": "a=1; b=2"})])
+
+    def test_surrounding_quotes_stripped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config = self._hermetic_config(tmp, '"a=1; b=2"\n')
+            with mock.patch.dict(os.environ, {config.key_env_var: ""}, clear=False):
+                provider = ConsoleUsageProvider(config)
+                strategies = provider._strategies()
+        self.assertEqual(strategies, [("session cookie", {"Cookie": "a=1; b=2"})])
+
+    def test_empty_file_is_none(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config = self._hermetic_config(tmp, "\n   \n")
+            with mock.patch.dict(os.environ, {config.key_env_var: ""}, clear=False):
+                provider = ConsoleUsageProvider(config)
+                strategies = provider._strategies()
+        self.assertEqual(strategies, [])
 
 
 class ResolveApiKeyTest(unittest.TestCase):

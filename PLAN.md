@@ -7,10 +7,15 @@ visible in the top panel, color-coded, with details one click away.
 ## Current status
 
 - Endpoint and response shape: captured and confirmed (below).
-- Auth shape for the endpoint: to be confirmed once via `make probe`.
-  First probe run (file `make-probe.out`) hung on the network call — the
-  fetch never returned, so connectivity (most likely DNS) is the suspect;
-  `make diagnose` runs a credential-free, timed, staged check.
+- Connectivity: verified healthy (`make diagnose`: DNS/TCP/TLS/HTTP all
+  fast; an unauthenticated GET answers 302 → login redirect, host alive).
+- Auth shape: the Bearer plan key gets a 302 (not accepted by this
+  endpoint). The session-cookie strategy is therefore the main path; an
+  earlier fall-through bug meant the cookie strategy was never actually
+  reached (a 302 on the bearer attempt aborted the whole fetch) — fixed:
+  401/403 and 3xx now fall through to the next strategy, and `make probe`
+  prints one line per strategy so this is visible. Awaiting the next probe
+  run with a cookie configured.
 - Milestone 1 skeleton: built in this repo; fetches run under a hard
   watchdog (`general.fetch_timeout_secs`, default 30s) so a hung call can
   never wedge the indicator or the probe.

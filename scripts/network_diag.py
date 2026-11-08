@@ -106,12 +106,17 @@ def main() -> int:
         conn.request("GET", path)
         response = conn.getresponse()
         status = response.status
+        location = response.getheader("Location")
         response.read(2048)
         conn.close()
     except OSError as exc:
         _fail("5/5 HTTP", t0, exc)
         return 1
-    _ok("5/5 HTTP", t0, f"status {status} (no credentials sent)")
+    detail = f"status {status} (no credentials sent)"
+    if location:
+        shown = location if len(location) <= 100 else location[:100] + "..."
+        detail += f" -> {shown}"
+    _ok("5/5 HTTP", t0, detail)
 
     if status in (401, 403):
         print(
