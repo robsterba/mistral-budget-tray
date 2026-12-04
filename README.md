@@ -42,7 +42,7 @@ on Ubuntu).
 With [pipx](https://pipx.pypa.io/) — the recommended way:
 
 ```sh
-git clone https://github.com/OWNER/mistral-budget-tray.git
+git clone https://github.com/robsterba/mistral-budget-tray.git
 cd mistral-budget-tray
 make install          # pipx install --system-site-packages --force .
 ```
