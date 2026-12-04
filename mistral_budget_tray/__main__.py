@@ -8,7 +8,12 @@ from pathlib import Path
 
 from . import __version__
 from .config import Config, ConfigError, default_config_path, load_config
-from .fetch import ConsoleUsageProvider, MockUsageProvider, resolve_api_key
+from .fetch import (
+    ConsoleUsageProvider,
+    MockUsageProvider,
+    cookie_permissions_problem,
+    resolve_api_key,
+)
 
 _MISSING_TYPELIB_HINT = (
     "The Ayatana AppIndicator typelib is not installed.\n"
@@ -23,22 +28,42 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("--config", type=Path, default=None, help="config file path")
-    parser.add_argument(
+    sub = parser.add_subparsers(dest="command")
+
+    run_p = sub.add_parser(
+        "run", help="run the tray indicator (default when no command is given)"
+    )
+    run_p.add_argument(
         "--provider",
         choices=("console", "mock"),
         default="console",
         help="data source (mock cycles through synthetic states)",
     )
-    parser.add_argument(
-        "--validate",
-        action="store_true",
-        help="check config and environment, optionally fetch once, then exit",
+
+    val_p = sub.add_parser(
+        "validate", help="check config and credentials, optionally fetch once"
     )
-    parser.add_argument(
+    val_p.add_argument(
+        "--provider",
+        choices=("console", "mock"),
+        default="console",
+        help="data source for the live fetch check",
+    )
+    val_p.add_argument(
         "--no-network",
         action="store_true",
-        help="with --validate: skip the live fetch attempt",
+        help="skip the live fetch attempt",
     )
+
+    sub.add_parser(
+        "probe",
+        help="find which auth strategy works for the budget endpoint",
+    )
+    sub.add_parser(
+        "diagnose",
+        help="credential-free, staged connectivity check with timings",
+    )
+
     args = parser.parse_args(argv)
 
     try:
@@ -47,12 +72,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"config error: {exc}", file=sys.stderr)
         return 2
 
-    provider = _build_provider(config, args.provider)
-
-    if args.validate:
+    if args.command in (None, "run"):
+        provider = _build_provider(config, args.provider)
+        return _run_gui(config, provider)
+    if args.command == "validate":
+        provider = _build_provider(config, args.provider)
         return _validate(config, provider, live=not args.no_network)
+    if args.command == "probe":
+        from .diag import run_probe
 
-    return _run_gui(config, provider)
+        return run_probe(config)
+    from .diag import run_diagnose
+
+    return run_diagnose(config)
 
 
 def _build_provider(config: Config, kind: str):
@@ -72,8 +104,14 @@ def _validate(config: Config, provider, *, live: bool) -> int:
         print(f"api key:         found (via {origin})")
     else:
         print(f"api key:         NOT found (env {config.key_env_var}, file {config.key_dotfile})")
-    if config.cookie_file:
-        print(f"cookie file:     {config.cookie_file}")
+    if config.cookie_file is None:
+        print("cookie file:     disabled (empty auth.cookie_file in config)")
+    else:
+        state = "present" if config.cookie_file.is_file() else "absent"
+        print(f"cookie file:     {config.cookie_file} ({state})")
+        problem = cookie_permissions_problem(config.cookie_file)
+        if problem:
+            print(f"cookie file:     WARNING: {problem}")
     if not live:
         print("live fetch:      skipped (--no-network)")
         return 0

@@ -12,7 +12,7 @@ APP_NAME = "mistral-budget-tray"
 
 DEFAULT_ENDPOINT = "https://admin.mistral.ai/api/local-trpc/billing.budget"
 DEFAULT_TRPC_INPUT = '{"json":null,"meta":{"values":["undefined"],"v":1}}'
-DEFAULT_CONSOLE_URL = "https://admin.mistral.ai/"
+DEFAULT_CONSOLE_URL = "https://admin.mistral.ai/subscription"
 
 _MAX_INTERVAL_SECS = 86_400
 _MIN_INTERVAL_SECS = 10
@@ -24,10 +24,17 @@ class ConfigError(ValueError):
     """The configuration file could not be loaded."""
 
 
-def default_config_path() -> Path:
+def _config_base() -> Path:
     xdg = os.environ.get("XDG_CONFIG_HOME")
-    base = Path(xdg).expanduser() if xdg else Path.home() / ".config"
-    return base / APP_NAME / "config.toml"
+    return Path(xdg).expanduser() if xdg else Path.home() / ".config"
+
+
+def default_config_path() -> Path:
+    return _config_base() / APP_NAME / "config.toml"
+
+
+def default_cookie_file_path() -> Path:
+    return _config_base() / APP_NAME / "cookies.txt"
 
 
 @dataclass(frozen=True)
@@ -41,7 +48,7 @@ class Config:
     endpoint: str = DEFAULT_ENDPOINT
     trpc_input: str = DEFAULT_TRPC_INPUT
     console_url: str = DEFAULT_CONSOLE_URL
-    cookie_file: Path | None = None
+    cookie_file: Path | None = None  # loader default: default_cookie_file_path()
 
     @property
     def request_url(self) -> str:
@@ -106,7 +113,7 @@ def from_overrides(raw: dict) -> Config:
         endpoint=endpoint,
         trpc_input=trpc_input,
         console_url=console_url,
-        cookie_file=_optional_path(auth, "cookie_file"),
+        cookie_file=_optional_path(auth, "cookie_file", default_cookie_file_path()),
     )
 
 
@@ -131,8 +138,10 @@ def _float(section: dict, key: str, default: float) -> float:
     return float(value)
 
 
-def _optional_path(section: dict, key: str) -> Path | None:
-    value = section.get(key)
+def _optional_path(section: dict, key: str, default: Path | None) -> Path | None:
+    if key not in section:
+        return default
+    value = section[key]
     if value is None or value == "":
         return None
     if not isinstance(value, str):

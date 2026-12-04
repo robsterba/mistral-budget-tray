@@ -16,6 +16,7 @@ from mistral_budget_tray.fetch import (
     ConsoleUsageProvider,
     MockUsageProvider,
     UnauthorizedError,
+    cookie_permissions_problem,
     resolve_api_key,
 )
 
@@ -192,6 +193,28 @@ class CookieFileParsingTest(unittest.TestCase):
         error = str(results[0].error)
         self.assertIn("non-ASCII", error)
         self.assertIn("position 58", error)
+
+
+class CookiePermissionsTest(unittest.TestCase):
+    def test_tight_file_is_clean(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cookies.txt"
+            path.write_text("a=1\n", encoding="utf-8")
+            os.chmod(path, 0o600)
+            self.assertIsNone(cookie_permissions_problem(path))
+
+    def test_loose_file_is_flagged(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cookies.txt"
+            path.write_text("a=1\n", encoding="utf-8")
+            os.chmod(path, 0o644)
+            problem = cookie_permissions_problem(path)
+        self.assertIsNotNone(problem)
+        self.assertIn("chmod 600", problem)
+
+    def test_missing_file_is_clean(self) -> None:
+        self.assertIsNone(cookie_permissions_problem(Path("/nonexistent/cookies.txt")))
+        self.assertIsNone(cookie_permissions_problem(None))
 
 
 class ResolveApiKeyTest(unittest.TestCase):

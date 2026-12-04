@@ -9,6 +9,7 @@ from pathlib import Path
 from mistral_budget_tray.config import (
     Config,
     ConfigError,
+    default_cookie_file_path,
     from_overrides,
     load_config,
 )
@@ -32,7 +33,17 @@ class ConfigTest(unittest.TestCase):
     def test_defaults(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             missing = Path(tmp) / "nope.toml"
-            self.assertEqual(load_config(missing), Config())
+            config = load_config(missing)
+        # The loader applies environment defaults (standard cookie path);
+        # direct Config() construction stays credential-free.
+        self.assertEqual(config, Config(cookie_file=default_cookie_file_path()))
+
+    def test_cookie_file_defaults_to_standard_path(self) -> None:
+        self.assertEqual(from_overrides({}).cookie_file, default_cookie_file_path())
+
+    def test_cookie_file_can_be_opted_out(self) -> None:
+        config = from_overrides({"auth": {"cookie_file": ""}})
+        self.assertIsNone(config.cookie_file)
 
     def test_request_url_encodes_trpc_input(self) -> None:
         url = Config().request_url

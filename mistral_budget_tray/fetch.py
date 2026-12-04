@@ -13,10 +13,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
 
+from . import __version__
 from .config import Config
 from .model import Budget, Usage, parse_usage
 
-_USER_AGENT = "mistral-budget-tray/0.1"
+_USER_AGENT = f"mistral-budget-tray/{__version__}"
 _MAX_BODY_BYTES = 1_048_576
 
 
@@ -60,6 +61,22 @@ def resolve_api_key(config: Config) -> tuple[str | None, str]:
 _CURL_COOKIE = re.compile(
     r"""-H\s+(['"])cookie:(?P<value>.*?)\1""", re.IGNORECASE | re.DOTALL
 )
+
+
+def cookie_permissions_problem(path: Path | None) -> str | None:
+    """The cookie file is a login credential; flag group/world access."""
+    if path is None:
+        return None
+    try:
+        mode = path.stat().st_mode
+    except OSError:
+        return None
+    if mode & 0o077:
+        return (
+            f"{path} is readable by group/others "
+            f"(mode {mode & 0o777:o}) — tighten with: chmod 600 {path}"
+        )
+    return None
 
 
 def _read_cookie_file(path: Path | None) -> str | None:

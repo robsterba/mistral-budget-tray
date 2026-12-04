@@ -4,6 +4,13 @@ __pycache__/
 build/
 dist/
 .pytest_cache/
+.venv/
 # Raw captures and diagnostic output (fixtures live in data/fixtures/)
 mistral-info
 *.out
+# Credentials — never commit these, even by accident
+.env
+.env.*
+cookies.txt
+*.cookies
+*.pem
